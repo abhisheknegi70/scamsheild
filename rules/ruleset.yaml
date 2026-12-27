@@ -1,0 +1,158 @@
+# ScamShield rule set.
+# STATUS: UNVALIDATED HYPOTHESES. Patterns and weights were written from general
+# knowledge of these scam types BEFORE any labelled data existed. Each rule must be
+# measured (precision/recall, hard-negative false positives) in Phase 4 and edited
+# or removed based on evidence. Never report these weights as learned values.
+#
+# Semantics: a rule FIRES when EVERY group matches somewhere in the text
+# (AND across groups, OR within a group). Matching is case-insensitive on the
+# homoglyph-folded text. `negatable: true` ignores a match preceded by a negation
+# such as "do not" / "never" (e.g. "Do not share your OTP").
+# scam_class "*" = cross-cutting signal: adds to risk, not to a scam type.
+# direction "legit" = counter-evidence that lowers risk.
+version: "0.1.0"
+rules:
+  # ---------- internship / job fee ----------
+  - id: IF-001
+    scam_class: internship_fee
+    weight: 0.75
+    explain: "Asks you to pay a fee or deposit in connection with a job or internship."
+    groups:
+      - ['(?:registration|training|security|processing|joining|refundable|kit|certification|verification)\s+(?:fees?|charges?|deposit|amount)',
+         '(?:pay|deposit|transfer|send)\s+(?:rs\.?|inr|₹)\s?\d']
+      - ['internship|\bintern\b|\bjob\b|offer letter|placement|hiring|recruit|stipend|work from home|joining']
+  - id: IF-002
+    scam_class: internship_fee
+    weight: 0.5
+    explain: "Promises a guaranteed job or selection without a normal interview."
+    groups:
+      - ['100\s?%\s*(?:job|placement)\s*guarantee|guaranteed\s+(?:job|placement|selection)|no interview|direct selection']
+      - ['internship|\bjob\b|placement|hiring|offer|selected']
+  - id: IF-003
+    scam_class: internship_fee
+    weight: 0.45
+    explain: "Promises unusually high daily or weekly earnings for simple online work."
+    groups:
+      - ['(?:earn|income|salary)\s+(?:up\s?to\s+)?(?:rs\.?|inr|₹)\s?\d[\d,]{3,}\s*(?:/|per|a)\s*(?:day|week)']
+      - ['work from home|part[- ]?time|online (?:job|work|task)|\btask']
+  - id: IF-004
+    scam_class: internship_fee
+    weight: 0.2
+    explain: "Recruitment happens only through WhatsApp or Telegram."
+    groups:
+      - ['whatsapp|telegram']
+      - ['\bhr\b|recruiter|apply|joining|interview|selected|internship']
+
+  # ---------- UPI collect-request / PIN tricks ----------
+  - id: UP-001
+    scam_class: upi_collect
+    weight: 0.9
+    negatable: true
+    explain: "Asks for your UPI PIN in order to receive money. A PIN authorises payments out of your account."
+    groups:
+      - ['(?:enter|share|put|type|give|send)\s+(?:\w+\s+){0,3}(?:upi\s+)?pin\b']
+      - ['receive|credit|refund|cashback|prize|reward|\bget\b']
+  - id: UP-002
+    scam_class: upi_collect
+    weight: 0.7
+    explain: "Asks you to approve a payment or collect request in order to get money."
+    groups:
+      - ['(?:approve|accept|authori[sz]e|confirm)\s+(?:\w+\s+){0,4}(?:collect|request|mandate)']
+      - ['refund|cashback|prize|reward|receive|claim|lottery|winner']
+
+  # ---------- fake bank / KYC ----------
+  - id: BK-001
+    scam_class: bank_kyc
+    weight: 0.65
+    explain: "Says your KYC is expired or pending and pushes you to act through a link or call."
+    groups:
+      - ['\bkyc\b']
+      - ['expire[ds]?|expiry|pending|incomplete|suspend|block|deactivat']
+      - ['click|link|call|dial|download|\bapk\b|http|www\.']
+  - id: BK-002
+    scam_class: bank_kyc
+    weight: 0.55
+    explain: "Threatens that your account will be blocked or suspended within a short time."
+    groups:
+      - ['(?:account|a/c)\s+(?:will\s+be\s+|has\s+been\s+|is\s+)?(?:blocked|suspended|frozen|deactivated|closed)']
+      - ['today|tonight|immediately|within\s+\d+\s*(?:hours?|hrs?|minutes?|mins?)|24\s*hours?|urgent']
+  - id: BK-003
+    scam_class: bank_kyc
+    weight: 0.6
+    explain: "Hinglish pressure to update KYC or face account closure."
+    groups:
+      - ['kyc\s+(?:update|verify|verification)\s+(?:karo|karein|kijiye|kar\s+lo)',
+         'kyc\s+(?:nahi|nahin)\s+(?:kiya|hua|hai)',
+         'account\s+(?:band|block)\s+ho\s+(?:jayega|jaayega|jaega)',
+         'khata\s+band']
+
+  # ---------- fake delivery ----------
+  - id: DL-001
+    scam_class: delivery
+    weight: 0.55
+    explain: "Says a parcel is held or undelivered and asks you to pay, click or confirm details."
+    groups:
+      - ['parcel|package|shipment|consignment|courier|delivery']
+      - ['held|on hold|undelivered|could not be delivered|failed|unable to deliver|address\s+(?:is\s+)?(?:incomplete|invalid|incorrect|not found)']
+      - ['\bpay|\bfee|charges?|customs|re-?delivery|re-?schedule|(?:update|confirm)\s+(?:your\s+)?address|click|link']
+  - id: DL-002
+    scam_class: delivery
+    weight: 0.45
+    explain: "Asks for a small payment to release or redeliver a parcel."
+    groups:
+      - ['(?:pay|payment of)\s+(?:rs\.?|inr|₹)\s?\d{1,3}\b']
+      - ['parcel|package|shipment|customs|delivery|courier']
+
+  # ---------- digital arrest / authority impersonation ----------
+  - id: DA-001
+    scam_class: digital_arrest
+    weight: 0.7
+    explain: "Claims to be police or a government agency and alleges a crime or arrest."
+    groups:
+      - ['\bcbi\b|police|customs|narcotics|\bncb\b|enforcement directorate|\btrai\b|cyber\s*crime|supreme court|high court|\brbi\b|income tax']
+      - ['arrest|warrant|\bfir\b|case\s+(?:has\s+been\s+)?(?:registered|filed)|money laundering|illegal|drugs|contraband|parcel\s+(?:contains|seized)|aadhaar\s+(?:is\s+)?(?:misused|linked)']
+  - id: DA-002
+    scam_class: digital_arrest
+    weight: 0.85
+    explain: "Uses 'digital arrest' language or tells you to stay on a call and keep it secret."
+    groups:
+      - ['digital\s+arrest',
+         '(?:stay|remain)\s+on\s+(?:the\s+)?(?:video\s+)?call',
+         '(?:do\s+not|don.t|dont)\s+(?:disconnect|cut the call|tell\s+anyone|inform\s+anyone)']
+  - id: DA-003
+    scam_class: digital_arrest
+    weight: 0.8
+    explain: "Asks you to transfer money for 'verification' or into a 'safe' account."
+    groups:
+      - ['(?:transfer|deposit|send)\s+(?:\w+\s+){0,6}(?:for\s+verification|safe\s+account|rbi\s+account|secret\s+account|security\s+deposit)']
+
+  # ---------- cross-cutting ----------
+  - id: CM-001
+    scam_class: "*"
+    weight: 0.15
+    explain: "Creates urgency or a deadline."
+    groups:
+      - ['immediately|urgent(?:ly)?|\basap\b|right\s+now|last\s+chance|expires?\s+today|within\s+\d+\s*(?:hours?|hrs?|minutes?|mins?)|turant|abhi\s+(?:karo|click)']
+  - id: CM-002
+    scam_class: "*"
+    weight: 0.6
+    negatable: true
+    explain: "Asks you to share a secret (OTP, PIN, CVV, password, card or Aadhaar number) that genuine organisations do not ask for."
+    groups:
+      - ['(?:share|send|tell|give|provide|enter|reply\s+with|forward)\s+(?:\w+\s+){0,3}(?:otp|cvv|card\s+number|password|aadhaa?r|pan\s+(?:number|card)|pin\b)']
+  - id: CM-003
+    scam_class: "*"
+    weight: 0.2
+    explain: "Threatens penalties, legal action or blocking."
+    groups:
+      - ['legal action|penalty|will be (?:blocked|suspended|arrested|prosecuted)|fine of']
+
+  # ---------- counter-evidence ----------
+  - id: LG-001
+    scam_class: "*"
+    direction: legit
+    weight: 0.3
+    explain: "Looks like a standard one-time-password notice that warns you not to share it. (Scammers can imitate this format.)"
+    groups:
+      - ['\botp\b']
+      - ['(?:do\s+not|don.t|never)\s+share']

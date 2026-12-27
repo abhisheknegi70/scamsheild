@@ -1,0 +1,19 @@
+# URL heuristics. Weights are PLACEHOLDERS (hand-set, unvalidated). They will be
+# replaced/tuned on the validation split in Phase 4. Do not report them as findings.
+shorteners: [bit.ly, tinyurl.com, t.co, cutt.ly, rb.gy, is.gd, goo.gl, ow.ly, shorturl.at, tiny.cc]
+weights:
+  ip_host: 0.5
+  userinfo_at: 0.6
+  punycode: 0.4
+  mixed_script_host: 0.7
+  shortener: 0.3
+  brand_keyword_unofficial: 0.7
+  brand_lookalike: 0.8
+  many_hyphens: 0.2
+  many_subdomains: 0.15
+  no_https: 0.1
+  official_domain_legit: 0.4
+limits:
+  many_hyphens: 3
+  many_subdomains: 3
+  max_urls_analysed: 5

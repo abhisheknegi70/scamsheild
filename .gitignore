@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+# Never commit raw or donated data, screenshots, feed dumps or secrets
+data/raw/
+data/interim/
+data/feeds/
+*.sqlite
+.env
+reports/*.json
+
+# Trained model files (pickle: only load files you trained yourself)
+models/
+
+# Local tool configuration (preview servers), not part of the project
+.claude/

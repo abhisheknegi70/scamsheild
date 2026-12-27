@@ -1,0 +1,27 @@
+# Screenshot OCR settings (milestone 3.4).
+# Limits protect the server from oversized or malicious images; see src/scamshield/ocr.py.
+max_bytes: 5242880          # 5 MiB, the same unit Streamlit uses for max_upload_size=5
+max_pixels: 25000000        # checked from the header BEFORE decoding (decompression bombs)
+max_side: 2000              # WIDTH cap; tall screenshots are read in strips, not shrunk
+allowed_formats: [PNG, JPEG, WEBP]
+# Engine: RapidOCR (PaddleOCR PP-OCRv4 models via ONNX, bundled in the package).
+# Threads MEASURED on the dev laptop (12 logical CPUs): 2 threads ~1.2 s per screenshot,
+# 4-6 threads ~7 s (oversubscription). Re-measure on the demo machine.
+threads: 2
+use_angle_classifier: false # phone screenshots are upright; EXIF rotation is applied instead
+min_line_confidence: 0.5    # lines below this are dropped (RapidOCR's own default)
+low_confidence_warning: 0.80  # mean confidence below this -> "hard to read" limitation
+timeout_seconds: 30
+# Narrow images lose the spaces between words at recognition time (measured on a 720 px
+# WhatsApp-style image: 2 spaces at 1x, 16 at 1.5x, no further gain at 2x; +1.3 s).
+# Gated on WIDTH, so tall phone screenshots keep their native resolution.
+upscale_below: 1000
+upscale_factor: 1.5
+# Tall screenshots are read in overlapping strips at native width (review: shrinking a
+# 1080x2400 screenshot to fit 2000 px made words run together).
+strip_ratio: 2.0       # strip height = 2 x width
+strip_overlap: 120     # px shared by neighbouring strips (duplicate lines removed)
+max_strips: 6          # beyond this only the top of a very long screenshot is read (reported)
+# At most this many text boxes are recognised per strip: bounds the work one image can
+# cause (verification: a dense screenshot took ~1.8 s per line on this laptop).
+max_lines_per_strip: 60

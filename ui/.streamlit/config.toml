@@ -1,0 +1,24 @@
+# Privacy and hardening defaults for the ScamShield UI.
+# Options checked against `streamlit config show` for Streamlit 1.69.0.
+# Lives next to ui/app.py on purpose: Streamlit reads a script-level config file whatever
+# directory it is started from (a repo-root .streamlit/ only applies when started there).
+
+[browser]
+# Do not send usage statistics to Streamlit.
+gatherUsageStats = false
+
+[client]
+# Show generic error messages in the browser; details go to the server console only.
+showErrorDetails = "none"
+toolbarMode = "minimal"
+# Hide copy buttons on st.code / st.json so a scam link is not one click from the clipboard.
+# (Not a security control: text can still be selected; links are also defanged.)
+disableDataExport = true
+
+[server]
+# Listen on this computer only. Without this, Streamlit listens on all network interfaces
+# (e.g. campus Wi-Fi). Exposing the demo on a network must be an explicit choice.
+address = "127.0.0.1"
+headless = true
+# No uploads are used yet; keep the limit small (MB) for when screenshots are added.
+maxUploadSize = 5

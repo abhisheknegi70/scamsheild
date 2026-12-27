@@ -1,0 +1,10 @@
+# Decision thresholds for fusion v0 (rules-only baseline).
+# PLACEHOLDERS chosen before seeing any data. Phase 4 replaces them with values
+# chosen on the VALIDATION split (never the test split), justified by the
+# false-positive / false-negative cost trade-off in docs/phase1_problem_validation.md.
+suspicious_min: 0.35
+high_min: 0.70
+# Scam-direction scores below this, with no legit evidence, count as too weak to judge.
+weak_signal_max: 0.15
+min_text_chars: 8
+legit_discount_cap: 0.5

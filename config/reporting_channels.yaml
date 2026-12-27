@@ -1,0 +1,12 @@
+# India reporting channels shown in recommended actions.
+# last_verified: date the details were last checked.
+# verification_level: HOW they were checked. Web search of government and news pages
+# on 2026-12-24 only; the portals themselves were not opened. Open each portal
+# yourself before the demo and update this file.
+last_verified: "2026-12-24"
+verification_level: "web search of government/news pages; portals not opened directly"
+channels:
+  money_lost:
+    en: "If you have lost money or shared bank details, call the cybercrime helpline 1930 immediately and report at cybercrime.gov.in. Also contact your bank."
+  suspicious_communication:
+    en: "To report a suspicious call, SMS or WhatsApp message (no money lost), use Chakshu on the Sanchar Saathi portal (sancharsaathi.gov.in)."

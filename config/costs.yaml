@@ -1,0 +1,13 @@
+# Decision costs for choosing the operating threshold of ML baselines (Phase 3.2 / 4).
+# PLACEHOLDERS: the student must set and justify these (see docs/phase1_problem_validation.md,
+# "Cost asymmetry"). They express how much worse a missed scam (false negative) is than a
+# false alarm on a genuine message (false positive). Only the RATIO matters.
+#
+# Example reasoning to replace: a missed scam can cost a victim money; a false alarm on a
+# genuine bank alert erodes trust and may make users ignore the tool. 5:1 is a guess.
+cost_false_negative: 5.0
+cost_false_positive: 1.0
+# Hard constraint applied before cost minimisation: the false-positive rate on HARD NEGATIVES
+# (genuine messages that look like scams) on the validation split must not exceed this.
+# Matches metric M1 in Phase 1 (proposed: upper 95% bound <= 3%). Set to null to disable.
+max_hard_negative_fpr: 0.03

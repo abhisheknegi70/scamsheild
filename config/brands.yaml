@@ -1,0 +1,59 @@
+# Brand list for look-alike domain detection.
+# STATUS: UNVERIFIED. Every `official` domain below is from general knowledge, NOT
+# checked for this project. A wrong or missing official domain makes the system flag
+# a GENUINE site as a look-alike (a false positive). Before the demo, open each
+# brand's own website/app and confirm, then set verified: true.
+#
+# keywords: exact tokens that count as "brand name used in an unofficial domain".
+# lookalike_keys: tokens (>= 5 chars) checked for 1-edit typos, e.g. "paytrn".
+brands:
+  - name: State Bank of India
+    official: [sbi.co.in, onlinesbi.sbi]
+    keywords: [sbi, onlinesbi]
+    lookalike_keys: [onlinesbi]
+    verified: false
+  - name: HDFC Bank
+    official: [hdfcbank.com]
+    keywords: [hdfc, hdfcbank]
+    lookalike_keys: [hdfcbank]
+    verified: false
+  - name: ICICI Bank
+    official: [icicibank.com]
+    keywords: [icici, icicibank]
+    lookalike_keys: [icici, icicibank]
+    verified: false
+  - name: Axis Bank
+    official: [axisbank.com]
+    keywords: [axisbank]
+    lookalike_keys: [axisbank]
+    verified: false
+  - name: Paytm
+    official: [paytm.com]
+    keywords: [paytm]
+    lookalike_keys: [paytm]
+    verified: false
+  - name: PhonePe
+    official: [phonepe.com]
+    keywords: [phonepe]
+    lookalike_keys: [phonepe]
+    verified: false
+  - name: Amazon India
+    official: [amazon.in, amazon.com]
+    keywords: [amazon]
+    lookalike_keys: [amazon]
+    verified: false
+  - name: Flipkart
+    official: [flipkart.com]
+    keywords: [flipkart]
+    lookalike_keys: [flipkart]
+    verified: false
+  - name: India Post
+    official: [indiapost.gov.in]
+    keywords: [indiapost]
+    lookalike_keys: [indiapost]
+    verified: false
+  - name: IRCTC
+    official: [irctc.co.in]
+    keywords: [irctc]
+    lookalike_keys: [irctc]
+    verified: false

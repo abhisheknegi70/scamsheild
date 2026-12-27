@@ -1,0 +1,29 @@
+# Recommended actions (English only in milestone 3.1; Hinglish after native-speaker review).
+# Statements marked `verify` are widely published guidance but were not checked
+# against a primary source for this project. Check before the demo.
+by_level:
+  high:
+    - "Do not click links, call numbers or scan QR codes from this message, and do not reply to it."
+    - "Never share an OTP, UPI PIN, CVV, password or Aadhaar details with anyone."
+  suspicious:
+    - "Treat this as unverified. Do not click, pay or share details yet."
+    - "Check it independently: open the organisation's official app or type its website address yourself. Do not use contact details from the message."
+  low:
+    - "If the message asks for money, a PIN or an OTP, stop and check with the organisation using its official app or website (type the address yourself)."
+  insufficient_info:
+    - "If you only pasted part of the message, paste all of it, including any link."
+    - "Otherwise, check directly with the organisation using its official app or website (type the address yourself). Never share an OTP or PIN while you check."
+by_scam_type:
+  internship_fee:
+    - "Be very careful with any job or internship that asks you to pay to get selected, trained or onboarded. Verify the company through its official website and independent sources."
+  upi_collect:
+    - "You never need to enter your UPI PIN to receive money. Declining an unknown payment or collect request is safe."   # verify
+  bank_kyc:
+    - "Do not update KYC through a link or number in a message. Use your bank's official app or website, or visit your branch."
+  delivery:
+    - "Track parcels only in the courier's official app or website using your own tracking number. Do not pay small fees through links in messages."
+  digital_arrest:
+    - "Genuine police and government agencies do not arrest people over video calls or ask for money transfers for 'verification'. Disconnect and tell a family member."   # verify: I4C advisory, Oct 2024 (secondary sources)
+always_if_scam:
+  - money_lost
+  - suspicious_communication

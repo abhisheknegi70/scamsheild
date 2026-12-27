@@ -1,0 +1,6 @@
+# Same bytes on every OS, so data/config fingerprints match (review repro_security-2)
+*.yaml text eol=lf
+*.yml text eol=lf
+*.csv text eol=lf
+*.py text eol=lf
+*.md text eol=lf
