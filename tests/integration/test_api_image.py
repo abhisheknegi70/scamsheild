@@ -122,3 +122,23 @@ def test_image_path_body_cap_is_enforced_by_the_middleware():
     # Not JSON: if the middleware cap were missing this would be a 422 parse error instead.
     r = client.post(PATH, content=b"x" * 7_300_000, headers={"content-type": "application/json"})
     assert r.status_code == 413 and "5 MB" in r.json()["detail"]
+
+
+# ---- QR codes (milestone 3.5) ----
+def test_qr_code_in_screenshot_is_decoded_and_returned(monkeypatch):
+    from scamshield import ocr
+    from scamshield.ocr import OcrResult
+    from tests.fixtures_images import qr_screenshot
+
+    class FakeEngine:  # real image decoding and QR reading; only the OCR model is faked
+        def read(self, rgb, deadline):
+            return OcrResult(text="Your OLX payment is ready. Scan this QR to receive Rs 4999.",
+                             engine="fake")
+    monkeypatch.setattr(ocr, "get_engine", lambda: FakeEngine())
+    upi = "upi://pay?pa=refund.desk@ybl&pn=Refund%20Desk&am=4999"
+    r = client.post(PATH, json={"image_base64": b64(qr_screenshot([upi]))})
+    assert r.status_code == 200
+    body = AnalysisWithOcr.model_validate(r.json())
+    assert body.risk_level == "high"
+    assert body.qr.codes[0].kind == "upi_payment" and body.qr.codes[0].payee_vpa == "refund.desk@ybl"
+    assert any(e.rule_id == "UP-RECV-001" for e in body.evidence)

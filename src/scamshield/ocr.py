@@ -46,6 +46,7 @@ import numpy as np
 from PIL import Image, UnidentifiedImageError
 
 from scamshield.config import load_yaml
+from scamshield.qr import QrConfig, QrScan, decode_qr_codes, load_qr_config
 
 MIN_SIDE = 32           # px: anything thinner cannot hold a readable line of text
 MAX_JPEG_SCANS = 32     # a normal progressive JPEG has ~10 scans
@@ -257,6 +258,7 @@ class OcrResult:
     dropped_lines: int = 0          # detected but below the confidence floor
     partial: bool = False           # very long screenshot: only the top part was read
     run_together: bool = False      # long letter runs: spaces probably lost
+    qr: QrScan | None = None        # QR codes in the same image (read_image only)
 
 
 def _reading_order(lines: list[OcrLine]) -> list[OcrLine]:
@@ -460,7 +462,18 @@ def run_ocr(rgb: np.ndarray, cfg: OcrConfig | None = None) -> OcrResult:
     return _submit(lambda deadline: get_engine().read(rgb, deadline), cfg)
 
 
-def read_image(data: bytes, cfg: OcrConfig | None = None) -> OcrResult:
-    """Decode AND OCR inside the bounded worker, so slow decoding is bounded too."""
+def read_image(data: bytes, cfg: OcrConfig | None = None,
+               qr_cfg: QrConfig | None = None) -> OcrResult:
+    """Decode, read QR codes AND OCR inside the bounded worker, so all of it is bounded.
+    QR decoding comes first: it is fast (milliseconds) and exact, unlike OCR."""
     cfg = cfg or load_ocr_config()
-    return _submit(lambda deadline: get_engine().read(load_image_safely(data, cfg), deadline), cfg)
+    qr_cfg = qr_cfg or load_qr_config()
+
+    def job(deadline: float) -> OcrResult:
+        rgb = load_image_safely(data, cfg)
+        scan = decode_qr_codes(rgb, qr_cfg) if qr_cfg.enabled else None
+        result = get_engine().read(rgb, deadline)
+        result.qr = scan
+        return result
+
+    return _submit(job, cfg)

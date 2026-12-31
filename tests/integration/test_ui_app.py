@@ -194,3 +194,72 @@ def test_screenshot_is_cleared_after_a_failed_check_too(monkeypatch):
     at.run()
     assert [u.key for u in at.file_uploader] == ["screenshot_1"]
     assert at.file_uploader[0].value is None
+
+
+def test_qr_codes_are_shown_defanged_with_what_they_do(monkeypatch):
+    from scamshield.ocr import OcrResult
+    from scamshield.qr import QrScan, classify_payload
+    from tests.fixtures_images import blank_png
+    scan = QrScan(codes=[classify_payload("upi://pay?pa=refund.desk@ybl&pn=Refund&am=4999"),
+                         classify_payload("https://sbi-kyc-update.top/login")])
+    at = _upload_and_check(monkeypatch, blank_png(),
+                           fake_ocr=OcrResult(text="", engine="fake", qr=scan))
+    assert any(getattr(e, "label", "") == "QR codes in your screenshot" for e in at.expander)
+    texts = [t.value for t in at.text]
+    assert "QR code 1: UPI payment request" in texts
+    assert "Pays to UPI ID: refund[.]desk@ybl" in texts  # untrusted, so defanged too
+    codes = [c.value for c in at.code]
+    assert any("sbi-kyc-update[.]top" in c for c in codes)
+    assert not any("sbi-kyc-update.top" in c for c in codes)
+    assert any("starts a payment FROM your account" in c.value for c in at.caption)
+
+
+def test_hostile_qr_fields_stay_plain_single_line_and_defanged(monkeypatch):
+    """QR review: payee/note text could add lines that looked like ScamShield's labels, and
+    amount/note defanging was untested."""
+    from scamshield.ocr import OcrResult
+    from scamshield.qr import QrScan, classify_payload
+    from scamshield.ui.presenter import LINK_NOTICE
+    from tests.fixtures_images import blank_png
+    payload = ("upi://pay?pa=a@ybl&pn=%5BClaim%5D(http://evil.example)%0APays%20to%20UPI%20ID:"
+               "%20refund@sbi&am=10.00&tn=**bold**%20%3Cb%3Ex%3C/b%3E%0Aevil.example")
+    scan = QrScan(codes=[classify_payload(payload)])
+    at = _upload_and_check(monkeypatch, blank_png(),
+                           fake_ocr=OcrResult(text="", engine="fake", qr=scan))
+    rendered = "\n".join(_markdown_rendered(at))
+    for raw in ("evil.example", "[Claim]", "**bold**", "<b>x</b>", "refund@sbi"):
+        assert raw not in rendered, raw  # untrusted text never reaches Markdown
+    detail_lines = [t.value for t in at.text if t.value.startswith(("Pays to", "Name in",
+                                                                    "Amount in", "Payment note"))]
+    assert len(detail_lines) == 4 and all("\n" not in t for t in detail_lines)
+    assert not any("evil.example" in t for t in detail_lines)
+    assert any("10[.]00" in t for t in detail_lines)
+    assert any(c.value == LINK_NOTICE for c in at.caption)
+
+
+@pytest.mark.parametrize(("scan_kwargs", "needle"), [
+    ({"failed": True}, "could not be checked"),
+    ({"unreadable": True}, "may be a QR code"),
+    ({"not_checked": 2}, "2 more QR codes"),
+])
+def test_qr_panel_shows_states_without_cards(monkeypatch, scan_kwargs, needle):
+    from scamshield.ocr import OcrResult
+    from scamshield.qr import QrScan
+    from tests.fixtures_images import blank_png
+    at = _upload_and_check(monkeypatch, blank_png(),
+                           fake_ocr=OcrResult(text="", engine="fake", qr=QrScan(**scan_kwargs)))
+    assert any(getattr(e, "label", "") == "QR codes in your screenshot" for e in at.expander)
+    assert any(needle in w.value for w in at.warning)
+
+
+def test_older_service_without_qr_support_is_explained(monkeypatch):
+    from scamshield.pipeline import analyze_image
+    from tests.fixtures_images import blank_png
+
+    def old_service(image, text=None, url=None):
+        result = analyze_image(image, text, url=url)
+        result.meta.schema_version = "0.1.0"  # what an API started before the update sends
+        return result
+    monkeypatch.setattr(ui_client, "analyze_image_local", old_service)
+    at = _upload_and_check(monkeypatch, blank_png())
+    assert any("older version" in i.value for i in at.info)

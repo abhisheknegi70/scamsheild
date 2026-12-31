@@ -32,6 +32,9 @@ The UI and `POST /v1/analyze/image` accept a screenshot (PNG/JPEG/WebP, up to 5 
 uv run python eval/ocr_bakeoff.py data/ocr_eval
 ```
 
+## QR codes
+QR codes inside an uploaded screenshot are decoded with zxing-cpp (chosen by measurement; see `docs/phase3_notes.md`, milestone 3.5), in a separate process that is stopped after 3 seconds, so a hostile image cannot tie up the server. Their content is treated as untrusted text and **never opened**: payment codes (`upi://...`) are parsed to show who they pay and are checked against what the message claims ("scan to receive money" next to a payment request is a scam sign); links are checked like pasted links; plain text is checked like message text. A payment QR code on its own is not called a scam. Settings: `config/qr.yaml`.
+
 ## Test
 ```powershell
 uv run pytest
@@ -65,7 +68,7 @@ Set the decision costs in `config/costs.yaml` first and write down why. Trained 
 |---|---|
 | `src/scamshield/` | Library: schemas, normalisation, entity extraction, analysers, fusion, pipeline, API |
 | `rules/ruleset.yaml` | Versioned, explainable rules (unvalidated) |
-| `config/` | Thresholds, URL heuristics, brand domains (**unverified**), actions, reporting channels |
+| `config/` | Thresholds, URL heuristics, brand domains (**unverified**), actions, reporting channels, OCR and QR limits |
 | `eval/` | Split and baseline scripts |
 | `tests/` | Unit and integration tests (fixtures are not data) |
 | `docs/` | Phase documents, labelling guidelines |

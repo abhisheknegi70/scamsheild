@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.1.0"
+SCHEMA_VERSION = "0.2.0"
 
 RiskLevel = Literal["low", "suspicious", "high", "insufficient_info"]
 EvidenceSource = Literal["rule", "model", "url", "threat_intel"]
@@ -108,7 +108,38 @@ class OcrInfo(BaseModel):
     run_together: bool = False
 
 
+QR_FIELD_CHARS = 256       # payee, name, amount and note fields shown back to the user
+QR_CONTENT_CHARS = 8192    # backstop; config/qr.yaml's max_payload_chars is the real cut
+
+
+class QrCodeInfo(BaseModel):
+    """One decoded QR code. Every field is untrusted text from whoever made the code."""
+
+    kind: Literal["upi_payment", "link", "text", "other"]
+    content: str = Field(max_length=QR_CONTENT_CHARS)
+    truncated: bool = False
+    scheme: str | None = Field(default=None, max_length=32)
+    payee_vpa: str | None = Field(default=None, max_length=QR_FIELD_CHARS)
+    payee_name: str | None = Field(default=None, max_length=QR_FIELD_CHARS)
+    amount: str | None = Field(default=None, max_length=QR_FIELD_CHARS)
+    note: str | None = Field(default=None, max_length=QR_FIELD_CHARS)
+    # False when the content was not (fully) analysed: unsupported kinds, or plain text cut
+    # off by the message length limit.
+    checked: bool = True
+    # UPI fields (pa, pn, am, tn) given more than once with different values.
+    conflicting: list[Literal["pa", "pn", "am", "tn"]] = Field(default_factory=list)
+
+
+class QrInfo(BaseModel):
+    codes: list[QrCodeInfo] = Field(default_factory=list)
+    unreadable: bool = False                    # something QR-like could not be decoded
+    not_checked: int = Field(default=0, ge=0)  # readable codes beyond the per-image cap
+    failed: bool = False                        # the QR decoder itself failed
+
+
 class AnalysisWithOcr(AnalysisResult):
-    """AnalysisResult plus what the OCR read, so the user can check it for misreadings."""
+    """AnalysisResult plus what the OCR read (so the user can check it for misreadings) and
+    the QR codes found in the screenshot."""
 
     ocr: OcrInfo
+    qr: QrInfo = Field(default_factory=QrInfo)

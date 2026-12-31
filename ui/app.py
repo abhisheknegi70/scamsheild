@@ -15,9 +15,20 @@ import streamlit as st
 
 from scamshield.actions import reporting_channels
 from scamshield.ocr import load_ocr_config
-from scamshield.schemas import MAX_TEXT_CHARS, MAX_URL_CHARS
+from scamshield.schemas import MAX_TEXT_CHARS, MAX_URL_CHARS, SCHEMA_VERSION
 from scamshield.ui import client
-from scamshield.ui.presenter import LINK_NOTICE, ResultView, build_view, defang
+from scamshield.ui.presenter import (
+    LINK_NOTICE,
+    QR_FAILED,
+    QR_UNREADABLE,
+    ResultView,
+    build_view,
+    defang,
+    qr_cards,
+    qr_has_defanged_text,
+    qr_not_checked_message,
+    service_is_older,
+)
 
 LOW_CONFIDENCE = load_ocr_config().low_confidence_warning
 
@@ -56,14 +67,15 @@ with st.form("analyze_form", clear_on_submit=False):
         key="message_url",
     )
     screenshot = st.file_uploader(
-        "Or upload a screenshot of the message (English or Hinglish text; PNG, JPEG or WebP, "
-        "up to 5 MB)",
+        "Or upload a screenshot of the message or of a QR code (English or Hinglish text; "
+        "PNG, JPEG or WebP, up to 5 MB)",
         type=["png", "jpg", "jpeg", "webp"], max_upload_size=5,
         # A new key after each check clears the old screenshot, so it is never silently
         # merged into the next check (review finding).
         key=f"screenshot_{st.session_state.get('upload_round', 0)}",
     )
-    st.caption("QR-code checks are planned for a later version.")
+    st.caption("QR codes in a screenshot are read too. Links and payment codes are read as "
+               "text and never opened.")
     submitted = st.form_submit_button("Check this message", type="primary", key="submit")
 
 
@@ -131,6 +143,30 @@ def render_ocr(ocr) -> None:
                        "paste the message text instead.")
 
 
+def render_qr(qr) -> None:
+    """Show each decoded QR code (plain text, defanged) so the user sees what it really does."""
+    cards = qr_cards(qr)
+    if not (cards or qr.unreadable or qr.failed or qr.not_checked):
+        return
+    with st.expander("QR codes in your screenshot", expanded=True):
+        if qr_has_defanged_text(cards):
+            st.caption(LINK_NOTICE)
+        for card in cards:
+            with st.container(border=True):
+                st.text(card.title)
+                st.code(card.content, language=None, wrap_lines=True)
+                for line in card.details:
+                    st.text(line)
+                st.caption(card.explain)  # fixed text from the presenter
+        # Fixed text only (the count is an integer from our own service).
+        if qr.not_checked:
+            st.warning(qr_not_checked_message(int(qr.not_checked)))
+        if qr.unreadable:
+            st.warning(QR_UNREADABLE)
+        if qr.failed:
+            st.warning(QR_FAILED)
+
+
 def checked_inputs(text: str, url: str, screenshot) -> str:
     parts = (["your pasted text"] if text.strip() else []) + (["your link"] if url.strip() else [])
     if screenshot is not None:
@@ -167,6 +203,12 @@ if submitted:
             render(view)
             if getattr(result, "ocr", None) is not None:
                 render_ocr(result.ocr)
+            if getattr(result, "qr", None) is not None:
+                render_qr(result.qr)
+            if screenshot is not None and service_is_older(result.meta.schema_version,
+                                                           SCHEMA_VERSION):
+                st.info("QR codes were not checked: the ScamShield service is an older "
+                        "version. Restart it to use QR checks.")
             shown_actions = view.actions
         finally:
             # Clear the screenshot after ANY check, even a failed one, so following the

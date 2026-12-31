@@ -62,9 +62,17 @@ class NormalisedText:
     folded: str
 
 
+def _collapse(m: re.Match[str]) -> str:
+    return "\n" if "\n" in m.group() or "\r" in m.group() else " "
+
+
 def clean(text: str) -> str:
+    """NFKC, invisible characters removed, whitespace collapsed. A run of whitespace that
+    contains a line break becomes ONE line break: OCR'd chats rarely have full stops, so
+    lines are the only sentence boundaries left (QR fix verification found that a "never"
+    on an earlier line cancelled a scam claim on a later one)."""
     text = strip_invisible(unicodedata.normalize("NFKC", text))
-    return _WS.sub(" ", text).strip()
+    return _WS.sub(_collapse, text).strip()
 
 
 def fold_homoglyphs(text: str) -> str:

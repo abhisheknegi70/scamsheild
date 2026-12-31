@@ -21,9 +21,14 @@ def reporting_channels() -> dict:
     return _load()[1]
 
 
-def recommend(level: RiskLevel, scam_types: list[ScamTypeScore]) -> list[str]:
+def recommend(level: RiskLevel, scam_types: list[ScamTypeScore], *,
+              payment_qr: bool = False) -> list[str]:
     actions_cfg, channels_cfg = _load()
     out: list[str] = list(actions_cfg["by_level"][level])
+    # A screenshot with a UPI payment QR code gets the QR advice at every level, including
+    # "could not decide": it is true whatever the verdict.
+    if payment_qr:
+        out.extend(actions_cfg["if_payment_qr"])
     # Type-specific advice is shown whenever a scam type was matched, even at low or
     # insufficient_info (review finding: a scam with one official link lost its advice).
     for st in scam_types:
