@@ -1,0 +1,16 @@
+# QR-code settings (milestone 3.5). See src/scamshield/qr.py.
+# QR codes are decoded from the same safely loaded screenshot as the OCR, inside the same
+# bounded worker. The decoded content is untrusted text: it is never opened or fetched.
+enabled: true
+# A screenshot with more codes than this is unusual; only the first ones (top to bottom)
+# are checked and the rest are counted. MEASURED: 255 small codes in one 2000x2000 image
+# decoded in ~32 ms, so this cap bounds the result size, not the decode time.
+max_codes: 5
+# A QR code holds at most ~7,000 characters. Longer content is cut to this for display and
+# analysis, and the cut is reported to the user.
+max_payload_chars: 2048
+# Hard time limit for decoding, in a child process that is killed when it is exceeded
+# (an adversarial image kept the decoder busy for 208 s in the QR review). Normal
+# screenshots decode in milliseconds. Start-up (Python + imports) is timed separately.
+timeout_seconds: 3
+startup_timeout_seconds: 10   # well below the OCR job's 30 s

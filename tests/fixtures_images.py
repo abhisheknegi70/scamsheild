@@ -104,3 +104,72 @@ def progressive_jpeg_with_empty_scans(extra_scans: int, side: int = 256) -> byte
 def eps_like(size: int = 4_900_000) -> bytes:
     """Not an allowlisted format: a large EPS-looking file renamed .png."""
     return b"%!PS-Adobe-3.0\n" + b"%\n" * ((size - 16) // 2)
+
+
+# ---- QR codes (milestone 3.5). Encoded with OpenCV, decoded by zxing-cpp in the app, so
+# the encoder is independent of the decoder under test. SYNTHETIC: clean, generated codes
+# are far easier than real photos and screenshots.
+def qr_array(payload: str, module_px: int = 6):
+    import cv2
+    import numpy as np
+    small = cv2.QRCodeEncoder.create().encode(payload)  # 1 px per module, quiet zone included
+    return np.kron(small, np.ones((module_px, module_px), dtype=np.uint8))
+
+
+def qr_screenshot(payloads: list[str], lines: list[str] = (), *, width: int = 900,
+                  dark_mode: bool = False, damage: bool = False, module_px: int = 6,
+                  fmt: str = "PNG", damage_index: int | None = None) -> bytes:
+    """Optional text lines on top, then each QR code below the previous one.
+    `damage` damages every code; `damage_index` only the code at that position."""
+    import numpy as np
+    codes = [qr_array(p, module_px) for p in payloads]
+    height = 40 + 70 * len(lines) + sum(c.shape[0] + 40 for c in codes) + 20
+    img = Image.new("L", (width, max(height, 64)), 255)
+    draw = ImageDraw.Draw(img)
+    font = ImageFont.load_default(size=34)
+    for i, line in enumerate(lines):
+        draw.text((20, 20 + i * 70), line, fill=0, font=font)
+    arr = np.array(img)
+    y = 40 + 70 * len(lines)
+    for i, code in enumerate(codes):
+        h, w = code.shape
+        if damage or i == damage_index:  # wipe a band through the middle: found, not decodable
+            code = code.copy()
+            code[h // 2 - h // 6: h // 2 + h // 6, :] = 255
+        arr[y:y + h, 40:40 + w] = code
+        y += h + 40
+    if dark_mode:
+        arr = 255 - arr
+    buf = io.BytesIO()
+    Image.fromarray(arr).convert("RGB").save(buf, fmt)
+    return buf.getvalue()
+
+
+def finder_pattern_grid(height: int, width: int) -> bytes:
+    """ADVERSARIAL: tiled 1-px QR finder patterns. Found by the QR review: the decoder's
+    work grows faster than the image area (2000x12500 took 208 s before the time limit)."""
+    import numpy as np
+    f = np.zeros((7, 7), np.uint8)
+    f[1:6, 1:6] = 255
+    f[2:5, 2:5] = 0
+    tile = np.full((8, 8), 255, np.uint8)
+    tile[:7, :7] = f
+    grid = np.tile(tile, (height // 8 + 1, width // 8 + 1))[:height, :width]
+    buf = io.BytesIO()
+    Image.fromarray(grid).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def checkbox_form() -> bytes:
+    """A form with ticked-style checkboxes: no QR code, but shaped like finder patterns."""
+    img = Image.new("RGB", (900, 700), "white")
+    d = ImageDraw.Draw(img)
+    font = ImageFont.load_default(size=30)
+    for k in range(5):
+        for x in (40, 500):
+            d.rectangle([x, 40 + k * 120, x + 28, 68 + k * 120], outline="black", width=4)
+            d.rectangle([x + 8, 48 + k * 120, x + 20, 60 + k * 120], fill="black")
+        d.text((140, 45 + k * 120), f"I agree to term {k}", fill="black", font=font)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()

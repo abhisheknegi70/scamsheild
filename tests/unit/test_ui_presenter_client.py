@@ -415,3 +415,16 @@ def test_image_requests_use_the_long_timeout():
     client.analyze_image_http(b"img", None, "http://api.test",
                               httpx.Client(transport=httpx.MockTransport(handler)))
     assert seen["timeout"]["read"] >= 60  # OCR can take far longer than 10 s on a laptop
+
+
+def test_image_client_accepts_old_and_new_response_shapes():
+    """A response without "qr" (an API from before milestone 3.5) still parses; the UI then
+    explains that QR codes were not checked (see test_ui_app)."""
+    from scamshield.pipeline import analyze_image
+    from tests.fixtures_images import render_text
+    new_body = analyze_image(render_text()).model_dump()
+    old_body = {k: v for k, v in new_body.items() if k != "qr"}
+    old_body["meta"] = {**old_body["meta"], "schema_version": "0.1.0"}
+    new = client.analyze_image_http(b"x", None, "http://api.test", _image_mock(200, new_body))
+    old = client.analyze_image_http(b"x", None, "http://api.test", _image_mock(200, old_body))
+    assert new.qr is not None and old.qr.codes == [] and old.meta.schema_version == "0.1.0"

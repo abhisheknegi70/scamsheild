@@ -71,6 +71,9 @@ def test_upi_link_in_url_box_matches_text_box_verdict():
     assert any(e["rule_id"] == "UP-LINK-001" for e in body["evidence"])
     assert "not checked yet" not in body["limitations"]
     text_body = client.post("/v1/analyze", json={"text": link}).json()
+    # Ruleset 0.2.0: a request to PAY noted "refund" adds the weak UP-RECV-002 (0.3); both
+    # boxes still agree.
+    assert any(e["rule_id"] == "UP-RECV-002" for e in body["evidence"])
     assert body["risk_level"] == text_body["risk_level"] == "suspicious"
 
 

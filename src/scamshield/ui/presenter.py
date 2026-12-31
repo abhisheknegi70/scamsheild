@@ -233,3 +233,111 @@ def build_view(result: AnalysisResult) -> ResultView:
     shown += [e.signal + e.excerpt for e in (*view.scam_evidence, *view.legit_evidence)]
     view.has_defanged_text = any(_has_marker(t) for t in shown)
     return view
+
+
+# --- QR codes (milestone 3.5) ----------------------------------------------------------------
+# Titles and explanations are fixed text. Everything decoded from the code (content, payee,
+# amount, note, unknown scheme names) is untrusted: defanged and shown as plain text.
+QR_STRUCTURED_LABELS = {
+    "wifi": "Wi-Fi network details", "tel": "a phone number", "sms": "a text message",
+    "smsto": "a text message", "mailto": "an email", "matmsg": "an email",
+    "mecard": "a contact card", "begin": "a contact or calendar card", "geo": "a map location",
+    "bitcoin": "a cryptocurrency payment", "ethereum": "a cryptocurrency payment",
+    "whatsapp": "a WhatsApp link",
+    "emvco": "a shop payment code in a format ScamShield cannot read yet",
+}
+QR_EXPLAIN = {
+    "upi_payment": ("Scanning this code starts a payment FROM your account. It cannot send "
+                    "money to you."),
+    "link": "ScamShield read this address as text and did not open it.",
+    "text": "This text was checked together with the message.",
+    "other": "ScamShield does not check this kind of content.",
+}
+QR_TEXT_NOT_CHECKED = ("This text was not checked in full: together with the message it was "
+                       "over the length limit.")
+QR_EMVCO_EXPLAIN = ("Scanning a shop payment code starts a payment FROM your account. "
+                    "ScamShield could not read who it pays.")
+QR_UNREADABLE = ("ScamShield saw something that may be a QR code but could not read it, so it "
+                 "was not checked. Do not scan a QR code that someone sent you in order to "
+                 "receive money.")
+QR_FAILED = "QR codes in this screenshot could not be checked."
+QR_CONFLICT_LABELS = {"pa": "UPI ID", "pn": "name", "am": "amount", "tn": "note"}
+
+
+@dataclass
+class QrCardView:
+    title: str                 # fixed text plus a number; safe for st.text
+    content: str               # defanged
+    details: list[str] = field(default_factory=list)  # defanged, one line each
+    explain: str = ""          # fixed text
+
+
+def _qr_title(n: int, kind: str, scheme: str | None) -> str:
+    if kind == "upi_payment":
+        return f"QR code {n}: UPI payment request"
+    if kind == "link":
+        return f"QR code {n}: link to a website"
+    if kind == "text":
+        return f"QR code {n}: text"
+    label = QR_STRUCTURED_LABELS.get(scheme or "")
+    return f"QR code {n}: {label}" if label else f"QR code {n}: an app link or other content"
+
+
+def _one_line(value: str) -> str:
+    """Collapse line breaks and runs of spaces: a payee name with %0A in it could otherwise
+    add lines that look like ScamShield's own labels (QR review)."""
+    return " ".join(value.split())
+
+
+def qr_cards(qr) -> list[QrCardView]:
+    """`qr` is a schemas.QrInfo (or the same shape from the HTTP client)."""
+    cards = []
+    for n, code in enumerate(qr.codes, start=1):
+        details = []
+        if code.kind == "upi_payment":
+            for label, value in (("Pays to UPI ID", code.payee_vpa),
+                                 ("Name in the code", code.payee_name),
+                                 ("Amount in the code", code.amount),
+                                 ("Payment note", code.note)):
+                if value:
+                    details.append(defang(f"{label}: {_one_line(value)}"))
+            if not code.payee_vpa:
+                details.append("No UPI ID was found in this code.")
+            if code.conflicting:
+                fields = ", ".join(QR_CONFLICT_LABELS[k] for k in code.conflicting
+                                   if k in QR_CONFLICT_LABELS)
+                details.append(f"Warning: this code lists more than one {fields}. Your UPI "
+                               "app may show a different one.")
+        if code.truncated:
+            details.append("This code holds unusually long content; only the first part is "
+                           "shown and was checked.")
+        if code.kind == "text" and not code.checked:
+            explain = QR_TEXT_NOT_CHECKED
+        elif code.kind == "other" and code.scheme == "emvco":
+            explain = QR_EMVCO_EXPLAIN
+        else:
+            explain = QR_EXPLAIN[code.kind]
+        cards.append(QrCardView(title=_qr_title(n, code.kind, code.scheme),
+                                content=defang(code.content), details=details,
+                                explain=explain))
+    return cards
+
+
+def qr_has_defanged_text(cards: list[QrCardView]) -> bool:
+    return any(_has_marker(c.content) or any(_has_marker(d) for d in c.details) for c in cards)
+
+
+def qr_not_checked_message(n: int) -> str:
+    return (f"{n} more QR code{'s' if n != 1 else ''} in this screenshot "
+            f"{'were' if n != 1 else 'was'} not checked.")
+
+
+def service_is_older(schema_version: str, ours: str) -> bool:
+    """True when the API answered with an older response schema than this UI expects (for
+    example an API process started before an update): QR results would silently be missing."""
+    def parts(v: str) -> tuple[int, ...]:
+        try:
+            return tuple(int(x) for x in v.split("."))
+        except ValueError:
+            return (0,)
+    return parts(schema_version) < parts(ours)

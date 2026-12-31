@@ -10,7 +10,7 @@
 # such as "do not" / "never" (e.g. "Do not share your OTP").
 # scam_class "*" = cross-cutting signal: adds to risk, not to a scam type.
 # direction "legit" = counter-evidence that lowers risk.
-version: "0.1.0"
+version: "0.2.0"
 rules:
   # ---------- internship / job fee ----------
   - id: IF-001
@@ -59,16 +59,19 @@ rules:
     groups:
       - ['(?:approve|accept|authori[sz]e|confirm)\s+(?:\w+\s+){0,4}(?:collect|request|mandate)']
       - ['refund|cashback|prize|reward|receive|claim|lottery|winner']
+  # UP-003 ("scan this QR to receive money") is a CODE rule since the QR review: it needs
+  # sentence-level checks (negation, awareness posts, shop onboarding) that groups cannot
+  # express. See scamshield.analysers.rules.find_receive_claim.
 
   # ---------- fake bank / KYC ----------
   - id: BK-001
     scam_class: bank_kyc
     weight: 0.65
-    explain: "Says your KYC is expired or pending and pushes you to act through a link or call."
+    explain: "Says your KYC is expired or pending and pushes you to act through a link, a call or a QR code."
     groups:
       - ['\bkyc\b']
       - ['expire[ds]?|expiry|pending|incomplete|suspend|block|deactivat']
-      - ['click|link|call|dial|download|\bapk\b|http|www\.']
+      - ['click|link|call|dial|download|\bapk\b|http|www\.', 'scan\w*\s+(?:\w+\s+){0,3}?(?:qr|code)\b', '\b(?:qr|code)\s+(?:\w+\s+){0,2}?scan']
   - id: BK-002
     scam_class: bank_kyc
     weight: 0.55

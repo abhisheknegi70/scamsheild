@@ -24,6 +24,10 @@ by_scam_type:
     - "Track parcels only in the courier's official app or website using your own tracking number. Do not pay small fees through links in messages."
   digital_arrest:
     - "Genuine police and government agencies do not arrest people over video calls or ask for money transfers for 'verification'. Disconnect and tell a family member."   # verify: I4C advisory, Oct 2024 (secondary sources)
+# Shown whenever a screenshot holds a UPI payment QR code (milestone 3.5).
+if_payment_qr:
+  - "Scanning a payment QR code can only send money from your account. Nobody needs you to scan a QR code to receive money."   # verify
+  - "Only scan a payment QR code when you are the one paying, and check that the name your UPI app shows is the person or shop you expect."
 always_if_scam:
   - money_lost
   - suspicious_communication

@@ -288,3 +288,100 @@ Found in the live check after these fixes: a timestamp inside the strip overlap 
 2. **OCR quality on real screenshots is unmeasured.** All OCR tests use synthetic images. The bake-off script is ready for 20-30 real, redacted screenshots with hand-typed transcriptions.
 3. **Hindi (Devanagari) screenshots are not read** by the bundled recognition model; the app says so but cannot detect it reliably, because the model outputs Latin garbage rather than nothing.
 4. **Single-process prototype:** no rate limiting or authentication (Phase 5).
+
+---
+
+# Milestone 3.5: QR codes in screenshots (2026-12-27)
+Branch `feature/qr-code-analysis`. Scope: QR codes **inside an uploaded screenshot** (a WhatsApp message with a QR image, or a photo/screenshot of a QR code). Live camera scanning is out of scope.
+
+## Decoder chosen by measurement, not by name
+Eight generated cases (clean screenshot, 110 px small code, JPEG quality 35, 12 degree rotation, Gaussian blur, perspective "photo", two codes, dark-mode inverted), same images for every decoder:
+
+| Decoder | Correct | Median time | Failed on | Notes |
+|---|---|---|---|---|
+| **zxing-cpp 3.2.2** | **8/8** | **9 ms** | - | Apache-2.0, wheel for Python 3.12, no system DLL |
+| pyzbar | 7/8 | 28 ms | dark mode | needs the zbar DLL on Windows |
+| OpenCV QRCodeDetectorAruco | 7/8 | 61 ms | dark mode | already installed (via RapidOCR) |
+| OpenCV QRCodeDetector | 6/8 | 79 ms | small, dark mode | already installed |
+
+Worst cases measured with zxing-cpp: 2000x12500 random noise 252 ms; 400 small codes in one 2000x2000 image, 255 found in 32 ms. **But** the review found an adversarial image (tiled finder patterns) that took 208 s, see below; decoding therefore runs in a killable child process. **Caveat for the viva:** all of this is synthetic. Real photos of printed QR standees (glare, curvature, moire) are untested.
+
+## Decisions (assumptions, alternatives, choice)
+| Question | Alternatives | Choice and reason |
+|---|---|---|
+| Where to decode | separate `/v1/analyze/qr` endpoint; inside the screenshot job | **Inside the existing OCR worker job**, before OCR: one upload, one safe image decode, the same bounds (single worker, admission, timeout). A scam screenshot usually has text and a QR code together, and the verdict needs both |
+| How QR content reaches the analysis | paste it into the message text; pass it as structured input | **Structured** (`_analyze(..., qr_codes)`): evidence can say "in the QR code", and a payment request is a parsed object, not a regex match. Exception: plain-text QR content is appended to the analysed text, because only the text rules can read it |
+| Preset amount in a QR payment code | treat like a message link (UP-LINK-001, weight 0.5); ignore | **Not a signal on its own**: shop checkout codes carry the amount normally. UP-LINK-001 still applies to `upi://` links typed into a message, where it is unusual |
+| A payment QR with no message | call it suspicious; abstain | **Abstain** (`insufficient_info`) and say why: "a payment QR code on its own is normal (shops use them)". The panel still shows who it pays and the advice that scanning can only send money |
+| The core QR scam signal | text rule only; payment request + receive claim | **Both**: UP-RECV-001 (0.85) = a decoded payment request next to a sentence saying the READER will receive money; UP-003 (0.65) = "scan this QR to receive ..." when no payment request was decoded. Never both for one sentence. Both are **code** rules (see review) |
+| Payment note / payee name | use both; note only | **Note only** (UP-RECV-002, 0.6): a pay request noted "Refund" contradicts itself. The payee *name* was dropped after self-review: real shops are called "Reward Mart" |
+| App payment links (`tez://`, `phonepe://` ...) | list known apps; generic test | **Generic**: any `scheme://` link carrying `pa=<x@handle>` is treated as a payment request. Exact app formats are **not verified**, so no app list was hard-coded |
+| Unreadable codes | count them; yes/no | **Yes/no, cautiously worded** ("may be a QR code"): one damaged code produced five zxing error results (some joining finder patterns of two codes, one with no position). A count would be wrong, so only a located result of plausible size not sitting on a readable code counts. Known false alarm: checkbox icons shaped like finder patterns |
+| Decoder failure | let it fail the request; contain it | **Contained**: a zxing exception gives `qr.failed = true` and a note; the OCR result still comes back |
+| Showing the code | hide; show | **Show** every decoded code as plain, defanged text with the parsed payee, name, amount and note, and a fixed sentence on what scanning it does. Unknown scheme names are not put in titles (they are untrusted) |
+
+## What was built
+- `src/scamshield/qr.py` (decode + classify, no scam opinions), `config/qr.yaml` (on/off, 5 codes, 2,048 characters).
+- `ocr.read_image` decodes QR codes inside the worker; `OcrResult.qr`.
+- `pipeline._analyze(text, url, language, qr_codes)`; `analyze()` is a thin wrapper, so the public API is unchanged. Link order for the per-message cap: link box, QR links, text links.
+- Rules: `UP-RECV-001`, `UP-RECV-002` (code rules), `UP-003` (YAML). Ruleset **0.2.0**. Response schema **0.2.0**: `AnalysisWithOcr.qr` (codes with kind, content, scheme, payee, name, amount, note; `unreadable`, `not_checked`, `failed`), every field length-capped.
+- Actions: `if_payment_qr` advice on every verdict when a payment QR is present.
+- UI: "QR codes in your screenshot" panel; the uploader label mentions QR codes.
+
+## Found by running it live
+Real HTTP API, real RapidOCR, a 1080 px synthetic marketplace-scam screenshot (message + payment QR): **High risk** in 2.6 s; QR decoded exactly; OCR misread "OLX" as "OLx" (harmless here). The web page showed the panel with the defanged UPI ID (`olx[.]refund[.]desk@ybl`) and the "starts a payment FROM your account" sentence.
+
+## QR review (3 lenses: security/robustness, detection logic, display/contract/tests): 29 findings, all reproduced
+Detection and display findings were checked by independent verifiers (21 confirmed or partly confirmed, none refuted). The security verifier failed on a network error, which was **not** taken as a pass: its 8 findings were reproduced by hand with probes (4 overlapped confirmed ones). Fixes, each with a regression test in `tests/unit/test_qr.py` unless stated:
+
+| # | Finding (reproduced) | Fix |
+|---|---|---|
+| S1 | A QR code containing `upi://[pay?...` made `urlsplit` raise; the screenshot check became a 503 and the OCR verdict was lost. The same input pasted as text gave a 500 (pre-existing) | `parse_upi_link` is total (query = text after the first `?`); per-code errors are contained in the decoder |
+| S2 | Scheme `aaa...İ://`: `İ`.lower() is two characters, so the scheme passed 32 characters and the response failed validation (500) | ASCII-only scheme regex; scheme cut to 32 as a backstop |
+| S3 | **208 s** to decode a 198 KB tiled-finder-pattern PNG, holding the single screenshot worker (every other screenshot got "busy") | Decoder in a **child process** killed after 3 s (`config/qr.yaml`); measured: same image now stops at 3.2 s, next request decodes normally after a ~1.2 s restart |
+| S4 | A harmless first link (`https://www.google.com/` + line break + scam text) hid the rest of the code from every check | Link/payment kinds only for single-token content; anything else is analysed as text |
+| S5 / D5 | Five QR links used the whole per-message link budget, so the message's phishing link was never checked | QR links have their own budget (max 5 codes) |
+| S6 | A leading BOM or zero-width space made a shop payment code read as text, so UP-LINK-001 fired and the payment advice vanished | Invisible characters stripped before classifying |
+| S7 | Repeated `pa`/`tn` keys: only the first was shown; a "Refund" note could hide behind a harmless first note | All notes checked; conflicts reported on the card, in limitations and in the response (`conflicting`) |
+| S8 | Checkbox icons triggered "found a QR code" | Wording softened to "may be a QR code"; recorded as a known false alarm (no code is ever invented) |
+| DET-1 | "Once I receive the payment I will ship" (seller) + payment QR = High | Claim must say the **reader** gets money (second person, imperative scan-to-receive, money credited to *your* account); first-person speakers excluded |
+| DET-2 | Bare `prize`, `won`, `your refund`, `credited to your` matched shop names, bills, awards, cashback | Bare words removed; promotion sentences (cashback, rebate, discount) skipped |
+| DET-3 / DET-8 | Hinglish (`₹5000`, `rupaye`, `le lo`, `mil jayenge`, "... ke liye QR scan karo") and English variants ("scan it", reversed order, "for refund of", "Scan the QR to claim.") missed | New claim forms; 17 scam sentences are positive tests, with and without a decoded code |
+| DET-4 | KYC scam via QR lost the KYC rule (BK-001 needed click/link/call) | "scan ... QR/code" added to BK-001's action group |
+| DET-5 | UP-003 fired on shop onboarding ("let customers scan your QR to receive payments") and promotions, and stacked with UP-RECV-001 | Merchant-side sentences skipped; plural "payments" no longer money; UP-003 dropped when UP-RECV-001 covers the same sentence |
+| DET-6 / D7 | "Cannot tell without the message" shown when the message WAS read; "its QR code was checked" for a Wi-Fi code | Notes depend on what was actually analysed; nothing analysable goes to the no-text result |
+| DET-7 | Link printed under its QR code (without `https://` or with `www.`) analysed twice, which flipped a genuine poster to Suspicious | Duplicates found on a canonical key; the decoded form is analysed |
+| DET-9 | Awareness posts ("Do not scan any QR code to receive money", "...saying you have won a prize") became High with a payment QR | Sentence-level negation and reported-speech checks |
+| DET-10 | Notes "Refundable security deposit", "cashback offer" fired | Word-bounded note words; `refundable`, cashback and reward excluded |
+| DET-12 | EMVCo (Bharat QR style) payloads read as plain text | Recognised as a shop payment code (payment advice shown); not parsed, because the layout is unverified on real standees |
+| D2 | `%0A` in payee name forged a second "Pays to UPI ID" line on the card | Fields collapsed to one line before defanging (UI test) |
+| D3 | A long text code could push the user's paste out of the 5,000-character window; cut codes still said "checked" | Order: OCR text, paste, then QR text; per-code `checked`, with its own card wording |
+| D4 / D8 | Tests did not exercise the unreadable filters, LINK_NOTICE in the QR panel, amount/note defanging, failed/unreadable panels, or old API responses | Recorded-result filter tests; mixed readable + damaged fixture; AppTests with Markdown/HTML/newline payloads; old-response client test |
+| D6 | Decoder failure and skipped codes were invisible in the QR panel | Panel shows fixed warnings for both |
+| D9 | A UI talking to an API started before the update silently lost QR results | Fixed notice when the response schema is older than the UI's |
+
+Consequence recorded for honesty: UP-RECV-002 also applies to typed `upi://` links, so `upi://pay?...&am=4999&tn=refund` in the text box is now **High** (was Suspicious); one API test was updated to say so.
+
+## Known limits (QR)
+- Everything is measured on **generated** codes and messages. Real QR photos and real scam/genuine messages are needed in Phase 4; the claim forms are regex hypotheses with known gaps (cashback-themed scams are deliberately not matched, to protect genuine offers).
+- The decoder child process costs ~1.2 s to start (first screenshot, or after a kill). OCR itself still runs in a thread that cannot be killed (unchanged residual risk from milestone 3.4).
+- EMVCo codes are not parsed; which UPI value an app uses when keys repeat is unverified.
+
+### Fix verification round (4 fresh agents: 3 re-ran all 29 reproductions, 1 regression hunter)
+Result: 16 fixed outright; the rest "partly fixed" with a concrete remaining case, plus new problems the fixes themselves introduced. Fixed in this round (each with a test):
+- **Line breaks were not sentence boundaries**: `normalise()` collapsed newlines, so "Never share your OTP" on one OCR line cancelled a scam claim on another. `clean()` now keeps one line break per run of whitespace that contained one.
+- **Negation too broad**: scammers' reassurance ("Don't worry sir, scan this QR to receive...") hid the claim. A negation now counts only within three words before the claim with no comma, reassurance idioms are ignored, and the quotation check no longer mistakes the apostrophe in "don't" for a quote mark.
+- **Genuine sentences read as claims**: "You will get a receipt after payment" (loose gap), questions ("Have you received the payment?"), payment-app history ("You received ₹500"), "you won't", Hinglish shopping ("2 kg aloo le lo"). Fixed by: only determiners between verb and money, no questions, present/future verbs only, `won` not followed by `'t`, no bare numbers as Hinglish money. UP-RECV-001 also needs scanning or a QR code mentioned in the claim's sentence or the one next to it (or a "you won" claim).
+- **Awareness variants** ("If anyone says scan this QR to receive money, it is a fraud", quoted scam lines, "...fraud hai") are skipped.
+- **Regex slowdown**: 5,000 digits took 1.5 s in the claim search (quadratic); digit runs are now anchored, tested under 0.5 s.
+- **Raw-space UPI codes** (`pn=Kirana Store`) had become "text" after the single-token rule; payment codes now end only at a line break.
+- **Decoder**: start-up timeout 10 s (was equal to the OCR job's 30 s, so a hung start lost the OCR result) with a 60 s back-off; short or malformed replies and stale frames are treated as failures; invisible-only codes ignored.
+- EMVCo codes count as payment requests for UP-RECV-001; links inside text codes use the QR link budget; `?utm_...` tracking queries no longer create a second link; all payees of a conflicting code are listed; notes say "checked" only for what was analysed.
+- **UP-RECV-002 lowered to 0.3** (below "suspicious" on its own): genuine notes exist ("Kerala lottery ticket", "Refund of extra amount you sent"); it now only adds to other signs. The typed-link test is back to Suspicious.
+
+Remaining after this round (recorded, not fixed; Phase 4 material):
+- Regex claim detection has a ceiling. Known misses: cashback-themed scams (deliberate), merchant instructions split over two sentences ("Ask the customer to scan this QR. You will receive the payment"), refund-policy sentences next to a payment QR ("you will get a full refund"), awareness posts phrased in new ways. This is the strongest argument for the labelled dataset and the ML baseline.
+- A legit-looking line ("Never share your OTP") can lower a QR scam from High to Suspicious through the existing legit discount (decision deferred to Phase 4 measurement, milestone 3.1).
+- A scammer can add an official bank link in a QR code to gain that same discount (pre-existing fusion design; same Phase 4 decision).
+- An attacker can still make QR decoding fail (about 4 s per request, then "QR codes could not be checked"); the OCR text is still checked.
+- Checkbox-shaped icons can trigger "may be a QR code" (wording is cautious; no code is invented).
