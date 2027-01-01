@@ -12,7 +12,7 @@ data/feeds/
 reports/*.json
 
 # Trained model files (pickle: only load files you trained yourself)
-models/
+/models/
 
 # Local tool configuration (preview servers), not part of the project
 .claude/
