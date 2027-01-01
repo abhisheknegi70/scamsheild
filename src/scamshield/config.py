@@ -24,6 +24,11 @@ def load_yaml(relative: str) -> Any:
         return yaml.safe_load(fh)
 
 
+# Settings that never change a verdict (API protection). Left out so that tuning rate
+# limits does not make results look like they came from a different configuration.
+_OPERATIONAL = {"api.yaml"}
+
+
 @lru_cache(maxsize=1)
 def config_fingerprint() -> str:
     """SHA-256 over config and rule files, so every result can be traced to them."""
@@ -31,6 +36,8 @@ def config_fingerprint() -> str:
     root = repo_root()
     for folder in ("config", "rules"):
         for p in sorted((root / folder).glob("*.yaml")):
+            if p.name in _OPERATIONAL:
+                continue
             h.update(p.name.encode())
             # Normalise line endings: the same content must fingerprint the same on
             # Windows (CRLF) and Linux (LF). Review finding repro_security-2.

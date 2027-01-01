@@ -78,11 +78,13 @@ def _is_scamshield(health: httpx.Response) -> bool:
 _TEXT_MESSAGES = {
     413: "That is too much text. Please paste only the suspicious message.",
     422: "Please paste a message or a link (message up to 5,000 characters, link up to 2,048).",
+    429: "Too many checks in a short time. Please wait a minute and try again.",
 }
 _IMAGE_MESSAGES = {
     413: "The screenshot is too large (limit 5 MB). Please crop it or use a smaller image.",
     422: "This file is not a supported screenshot (PNG, JPEG or WebP).",
     503: "Reading the screenshot took too long. Please try again or paste the text instead.",
+    429: "Too many checks in a short time. Please wait a minute and try again.",
 }
 IMAGE_TIMEOUT_S = 60.0  # OCR (plus first-time engine load) can take longer than text analysis
 

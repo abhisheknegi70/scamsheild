@@ -15,9 +15,11 @@ uv sync --all-groups
 
 ## Run the API
 ```powershell
-uv run uvicorn scamshield.api.main:app --port 8765
+uv run uvicorn scamshield.api.main:app --host 127.0.0.1 --port 8765 --no-proxy-headers
 ```
-Then open http://127.0.0.1:8765/docs for the interactive API page.
+`--no-proxy-headers` matters: by default uvicorn believes `X-Forwarded-For` from local callers, which would let any local program choose its own rate-limit identity. The API answers only to `127.0.0.1`/`localhost` (Host check), refuses other web pages (Origin check) and rate-limits the analysis endpoints (`config/api.yaml`, `docs/threat_model.md`).
+
+The interactive API page (`/docs`) is off by default because it loads JavaScript from a third-party CDN. To use it during development, set `$env:SCAMSHIELD_DEV = "1"` before starting the API, and do not paste real messages into it.
 
 ## Run the web UI
 Start the API first (above), then in a second terminal:
@@ -78,3 +80,4 @@ Set the decision costs in `config/costs.yaml` first and write down why. Trained 
 - Links are **never opened** by the server (no SSRF surface). Analysis is offline: links are parsed with a browser-standard (WHATWG) URL parser, `ada-url`, so the host analysed is the one a browser would open.
 - The UI shows message text as plain text only and defangs links (`hxxp`, `[.]`, `[:]`); see `docs/phase3_notes.md` for the exact guarantee.
 - Do not commit raw or donated data (`data/raw/` is git-ignored).
+- Threat model (STRIDE) and what must change before any network deployment: `docs/threat_model.md`.
