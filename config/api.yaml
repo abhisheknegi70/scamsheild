@@ -1,0 +1,27 @@
+# API protection settings (milestone 3.6). See src/scamshield/api/ratelimit.py and
+# docs/threat_model.md. Values are validated strictly at start-up: write true/false
+# WITHOUT quotes (a quoted "false" is rejected rather than read as true).
+
+# Host header values the API answers to (port ignored). Anything else gets 400: this
+# stops DNS-rebinding pages from talking to the localhost API as if same-origin.
+allowed_hosts: ["127.0.0.1", "localhost", "[::1]"]
+# Browser pages allowed to call the analysis endpoints. The Streamlit UI calls from its
+# server (no Origin header), so only the API's own page needs listing. Any other Origin
+# gets 403, before it can use up the rate-limit budget.
+allowed_origins: ["http://127.0.0.1:8765", "http://localhost:8765"]
+
+# Numbers are PLACEHOLDERS chosen from rough costs, not measured load tests:
+#   * a text check takes milliseconds to ~0.1 s; a person checks a few messages a minute;
+#   * a screenshot check takes ~1.5-3 s on the dev laptop and there is ONE OCR worker,
+#     so the whole server can do at most ~20-40 screenshots a minute anyway.
+# On a localhost demo the per-client limit cannot tell local callers apart (any local
+# process can use another 127.x address); the global cap is what bounds them.
+rate_limit:
+  enabled: true
+  per_client:            # token bucket: burst `capacity`, refilled at `per_minute`
+    text: {capacity: 20, per_minute: 20}
+    image: {capacity: 5, per_minute: 5}
+  global:                # all clients together; protects CPU and the OCR worker
+    text: {capacity: 120, per_minute: 120}
+    image: {capacity: 20, per_minute: 20}
+  max_clients: 10000     # buckets kept in memory (least recently seen evicted)

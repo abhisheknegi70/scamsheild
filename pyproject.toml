@@ -43,6 +43,7 @@ packages = ["src/scamshield"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
+markers = ["rate_limit: run with the API rate limiter switched on (off for other tests)"]
 
 [tool.ruff]
 line-length = 100

@@ -385,3 +385,25 @@ Remaining after this round (recorded, not fixed; Phase 4 material):
 - A scammer can add an official bank link in a QR code to gain that same discount (pre-existing fusion design; same Phase 4 decision).
 - An attacker can still make QR decoding fail (about 4 s per request, then "QR codes could not be checked"); the OCR text is still checked.
 - Checkbox-shaped icons can trigger "may be a QR code" (wording is cautious; no code is invented).
+
+---
+
+# Milestone 3.6: API protection and threat model (2027-01-01)
+Branch `feature/security-hardening`. Two non-negotiables from the brief that were still missing: rate limiting and a STRIDE threat model (`docs/threat_model.md`).
+
+## Decisions (assumptions, alternatives, choice)
+| Question | Alternatives | Choice and reason |
+|---|---|---|
+| Rate limiting | slowapi/limits library; reverse proxy (nginx, Caddy); in-process token bucket | **In-process token bucket** (`api/ratelimit.py`): no dependency, testable, enough for a single-process local demo. A proxy is the answer for any real deployment (threat model section 6) |
+| Client identity | TCP peer; X-Forwarded-For | **TCP peer only**, IPv6 grouped by /64; uvicorn run with `--no-proxy-headers`. The first version parsed X-Forwarded-For itself and took the forgeable leftmost entry (review) |
+| Shared budget | charge every request; charge only real work | Per-client bucket charged for every request; **global token refunded** when the request is refused before analysis (411/413/415/422), so junk cannot starve the UI (review) |
+| Browser access | CORS; Host/Origin checks | **Host allowlist + Origin allowlist + JSON only**, before rate limiting. Blocks DNS rebinding and cross-site pages; no CORS headers sent |
+| `/docs` page | keep; self-host assets; off by default | **Off unless `SCAMSHIELD_DEV=1`**: it loads JavaScript from a CDN and invites pasting real messages |
+
+## Review (rate limiter + fact-check of the threat model): 13 findings, all reproduced
+Fixed with tests: limits switched off under `--root-path`; junk requests drained the global budget; forgeable X-Forwarded-For; unchecked config (quoted `"false"` read as true, `max_clients: 0` disabled limiting, a missing class crashed requests); no Host check; `/docs` CDN script; unexpected JSON key names echoed in 422s; `config_fingerprint` changed when only rate limits were tuned (api.yaml now excluded). Found on the way: **`src/scamshield/models/` had never been committed** because `.gitignore` had `models/` instead of `/models/`; fixed in its own commit. Threat-model rows S1, S2, T1 and D6 were overstated and were reworded.
+
+## Known limits
+- On localhost the per-client limit cannot tell local programs apart (127.x source addresses); only the global caps bound them, so a local flood of valid requests can still lock the UI out.
+- Buckets are per process; limit numbers are placeholders, not load-tested.
+- No authentication (single-user local demo only).

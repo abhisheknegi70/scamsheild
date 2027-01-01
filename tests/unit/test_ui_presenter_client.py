@@ -428,3 +428,10 @@ def test_image_client_accepts_old_and_new_response_shapes():
     new = client.analyze_image_http(b"x", None, "http://api.test", _image_mock(200, new_body))
     old = client.analyze_image_http(b"x", None, "http://api.test", _image_mock(200, old_body))
     assert new.qr is not None and old.qr.codes == [] and old.meta.schema_version == "0.1.0"
+
+
+def test_http_client_explains_rate_limiting():
+    for call in (lambda c: client.analyze_http({"text": "hello there"}, "http://api.test", c),
+                 lambda c: client.analyze_image_http(b"x", None, "http://api.test", c)):
+        with pytest.raises(client.BackendError, match="Too many checks"):
+            call(_image_mock(429, {}))  # no server message: the fixed text is used
