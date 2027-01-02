@@ -1,4 +1,4 @@
-# Labelling guidelines (v0.1, draft)
+# Labelling guidelines (v0.2, draft)
 
 Read this before labelling a single row, and re-read it when unsure. Changes to it are versioned; note the version in your data manifest.
 
@@ -40,7 +40,8 @@ Genuine messages that share surface features with scams. These measure false pos
 
 ## 4. PII redaction (before saving, never after)
 Replace with typed placeholders, keeping the structure visible:
-- Phone numbers -> `<PHONE>`; account/card numbers -> `<ACCOUNT>`; Aadhaar/PAN -> `<ID>`; personal names -> `<NAME>`; personal UPI IDs -> `<UPI_ID>`; OTPs -> `<OTP>`
+- Phone numbers -> `<PHONE>`; account/card/transaction numbers -> `<ACCOUNT>`; Aadhaar/PAN -> `<ID>`; personal names -> `<NAME>`; OTPs and PINs -> `<OTP>`
+- UPI IDs -> `<UPI_ID>@handle` and e-mails -> `<EMAIL>@domain` (v0.2): the personal part goes, the payment app handle (`@ybl`) or the domain (`@fake-jobs.in`) stays, because it is evidence and identifies no one
 - **Keep** scam-side URLs and domains as they are (they are the evidence). Do not click them.
 - **Keep** amounts (they are signals), but remove anything that identifies the victim.
 - Never store screenshots or raw donated files in the repository (`data/raw/` is git-ignored).
@@ -52,3 +53,6 @@ Replace with typed placeholders, keeping the structure visible:
 
 ## 6. Synthetic data
 Allowed only to add variety to **training** data. Flag every row `synthetic=1`, keep the generation prompt or template in `data/synthetic/README.md`, and never evaluate on it.
+
+## 7. Tooling (v0.2)
+`eval/intake.py add` does a **first pass** of section 4 on a text file of collected messages (separated by lines `---`) and writes unlabelled rows to `data/interim/` (git-ignored). It finds structured details (numbers, IDs, UPI IDs, e-mails) and names only after greetings or titles. **You still read every row** for other names and details, fill `label`, `scam_class` and `hard_negative`, delete the `REVIEW:` note, and only then move rows to `data/labelled/`. Before committing labelled data, run `eval/intake.py check data/labelled/*.csv`; it exits with an error if structured details or `REVIEW:` notes remain.

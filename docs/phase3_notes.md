@@ -385,3 +385,33 @@ Remaining after this round (recorded, not fixed; Phase 4 material):
 - A scammer can add an official bank link in a QR code to gain that same discount (pre-existing fusion design; same Phase 4 decision).
 - An attacker can still make QR decoding fail (about 4 s per request, then "QR codes could not be checked"); the OCR text is still checked.
 - Checkbox-shaped icons can trigger "may be a QR code" (wording is cautious; no code is invented).
+
+---
+
+# Milestone 3.7: data intake with first-pass PII redaction (2027-01-02)
+Branch `feature/data-intake` (from `main`). Labelled data blocks every real number in this project, and the brief requires personal details to be removed before anything is stored. `src/scamshield/redact.py` + `eval/intake.py` turn a text file of collected messages into redacted, unlabelled rows in `data/interim/` (git-ignored), and `intake.py check` scans labelled files before they are committed. Labelling guidelines v0.2.
+
+## Decisions (assumptions, alternatives, choice)
+| Question | Alternatives | Choice and reason |
+|---|---|---|
+| Name detection | spaCy/transformer NER; cloud PII API; patterns | **Patterns**, names only after greetings and titles: offline, predictable, no download; NER is weak on Hinglish and Indian names without fine-tuning; a cloud API sends the data we must protect to a third party. The gap is printed on every run and a human reads every row |
+| UPI IDs and e-mails | full placeholder; keep the handle or domain | **`<UPI_ID>@ybl`, `<EMAIL>@domain`**: the personal part goes, the payment app or scam domain stays as evidence (guidelines v0.2) |
+| Links | redact numbers inside them; keep | **Keep unedited** (evidence, guidelines section 4); a query string or a phone/ID-shaped number inside a link is flagged for manual review |
+| Workflow | interactive labelling tool; batch file | **Batch**: collect many messages into one text file, then label in a spreadsheet; the script never prints message text |
+| Duplicates | mask entities; exact text | **Exact** (after redaction and normalising), variants flagged as near-duplicates of labelled rows: messages that differ in amount or scam domain are different evidence |
+
+## Review (redaction + intake script): 23 findings, 19 confirmed or partly, 2 refuted
+Fixed with tests. Redaction: the OTP rule turned amounts into `<OTP>` and left the real OTP, and a second pass changed clean rows; amounts next to phone numbers protected the phone; e-mails/UPI IDs ending in `.co`/`.in` kept; star-masked cards kept; separators like NBSP, " - ", brackets and fullwidth/Devanagari digits defeated the phone check; "Dear RAVI", "Dear Mr. Sharma" missed; "12-01-2026 10:45" wiped as an account; brands after greetings ("Dear Paytm User") removed as names; lower-case PAN, vehicle numbers and DOB kept; quadratic link regex (10 s on dotted text, now 0.1 s). Intake: `check data/labelled/*.csv` passed without checking anything (PowerShell does not expand `*`); messages differing only in domain or amount dropped as "duplicates"; appending to an edited or newline-less file shifted or glued rows; ids restarted across days; `check` ignored the url and notes columns; bare tracebacks on short rows or non-UTF-8 files; one test did not test its claim; `----` and long-dash separators merged messages.
+
+### Fix verification round (2 fresh agents; resumed after a shutdown)
+Most fixes held; the round found new problems, several caused by the fixes themselves. Fixed with tests:
+- **Not idempotent** (high): a second pass changed clean rows ("Dear Mr. <NAME>" became "Dear <NAME>. <NAME>"; the keyword inside `<OTP>` restarted the OTP rule), so `check` would fail correctly redacted data. Titles no longer count as names, and the OTP rule is now an explicit choice: a number right after "is"/":", else the only 6-digit number, else the first; never an amount, a duration or 1930; a sentence that already holds `<OTP>` is left alone. ("First number" had turned order numbers into `<OTP>`; "last number" broke the second pass.)
+- **WhatsApp bold** (`*50000*`, `*1930*`) was read as a card mask; masks now need two or more stars or x's, or account context. The same pattern backtracked catastrophically (13.7 s on 240 stars); possessive quantifiers make it linear (0.01 s on 5,000).
+- Amounts with commas next to a phone, double spaces and "/" in phone numbers, date + hour ("15-01-2026 11 AM"), "Offer ending 2026", "Dear Mahindra Finance customer", "Dear Students", more titles (Er, Prof, Respected), IP-address links and more scam TLDs.
+- Intake: a row with more cells than the header (one unquoted comma) hid its REVIEW note from `check` and lost cells on the next rewrite; it is now refused. Writes are atomic (temporary file, then replace) and keep a UTF-8 BOM for Excel; `check` scans every column and prints an id only if it looks like one; look-alike domains are no longer "exact duplicates"; `**` and file names with "[" work; missing files and files open in Excel give one-line errors.
+- Found while fixing: my own patch script had turned a `\b` in a regex into a literal backspace character, silently breaking one OTP preference; fixed, and the whole codebase was scanned for stray control characters (none elsewhere).
+
+## Known limits
+- Names are found only after greetings or titles; lower-case names, passports, voter IDs, driving licences and addresses are flagged or left for the reviewer. A person must read every row.
+- 10-digit courier AWB numbers starting with 6-9 are typed `<PHONE>`; Aadhaar written in words is not found; re-running a batch after hand-editing a row can add it again (exact-duplicate check compares edited text).
+- Patterns were tested on synthetic messages only; measure redaction recall on the first real batch (count what the reviewer still had to remove).

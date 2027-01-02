@@ -44,7 +44,14 @@ uv run ruff check src tests eval
 ```
 
 ## Evaluate (once you have labelled data)
-1. Fill `data/labelled/core.csv` using the columns in `data/labelled/TEMPLATE.csv` and the rules in `docs/labelling_guidelines.md`.
+1. Collect messages into a text file in `data/raw/` (git-ignored), separated by lines containing only `---`, and prepare them for labelling (personal details are redacted in a first pass; nothing is printed):
+   ```powershell
+   uv run python eval/intake.py add data/raw/batch1.txt --source own_inbox --language en
+   ```
+   Read every row in the `data/interim/` file it writes, label it following `docs/labelling_guidelines.md`, then move it to `data/labelled/core.csv`. Check before committing:
+   ```powershell
+   uv run python eval/intake.py check data/labelled/core.csv
+   ```
 2. Make leakage-aware splits (near-duplicate grouping, synthetic rows forced to train):
 ```powershell
 uv run python eval/make_splits.py data/labelled/core.csv data/labelled/core_split.csv
