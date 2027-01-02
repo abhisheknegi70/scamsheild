@@ -24,22 +24,27 @@ from __future__ import annotations
 import argparse
 import csv
 import glob
+import os
 import re
 import sys
+import tempfile
 from collections import Counter
 from datetime import date
 from pathlib import Path
 
 from scamshield.config import repo_root
 from scamshield.evaluation.splits import near_duplicate_groups
-from scamshield.normalise import clean, fold_homoglyphs
 from scamshield.redact import NAME_WARNING, find_pii, redact
 
 COLUMNS = ["id", "text", "url", "label", "scam_class", "hard_negative", "source", "synthetic",
            "language", "consent", "notes"]
 SOURCES = ("advisory", "news", "donation", "own_inbox", "synthetic")
 LANGUAGES = ("en", "hinglish", "hi", "mixed")
-SEPARATOR = re.compile(r"^[ \t]*[-\u2013\u2014]{3,}[ \t]*$", re.MULTILINE)
+# Three or more dashes, or two when long dashes are involved (phones turn "---" into "—-").
+SEPARATOR = re.compile(r"^[ \t\u00a0]*(?:-{3,}|[-\u2013\u2014\u2015]*[\u2013\u2014\u2015]"
+                       r"[-\u2013\u2014\u2015]+|[-\u2013\u2014\u2015]+[\u2013\u2014\u2015])"
+                       r"[ \t\u00a0]*$", re.MULTILINE)
+_ID_SHAPE = re.compile(r"[A-Za-z]{1,10}-\d{1,6}")
 
 
 class IntakeError(Exception):
@@ -49,6 +54,8 @@ class IntakeError(Exception):
 def read_messages(path: Path) -> list[str]:
     try:
         raw = path.read_text(encoding="utf-8-sig")
+    except (FileNotFoundError, IsADirectoryError):
+        raise IntakeError(f"No such file: {path}") from None
     except UnicodeDecodeError as exc:
         raise IntakeError(f"{path.name} is not UTF-8 (byte {exc.start}). Save it as UTF-8.") from None
     return [m.strip() for m in SEPARATOR.split(raw.replace("\r\n", "\n")) if m.strip()]
@@ -59,9 +66,18 @@ def read_csv(path: Path) -> tuple[list[str], list[dict]]:
     line, never the content (review)."""
     try:
         with path.open(encoding="utf-8-sig", newline="") as fh:
-            reader = csv.DictReader(fh)
-            rows = [{k: (v or "") for k, v in row.items() if k is not None} for row in reader]
+            reader = csv.DictReader(fh, restkey="__extra__")
+            rows = []
+            for row in reader:
+                if row.get("__extra__"):
+                    # An unquoted comma shifted cells past the header; silently dropping them
+                    # hid REVIEW notes and lost data on the next rewrite (verification round).
+                    raise IntakeError(f"{path.name}: line {reader.line_num} has more cells than "
+                                      f"the header (an unquoted comma?). Fix it first.")
+                rows.append({k: (v or "") for k, v in row.items() if k is not None})
             return list(reader.fieldnames or []), rows
+    except PermissionError:
+        raise IntakeError(f"{path.name} is open in another program (Excel?). Close it.") from None
     except UnicodeDecodeError as exc:
         raise IntakeError(f"{path.name} is not UTF-8 (byte {exc.start}).") from None
     except csv.Error as exc:
@@ -78,10 +94,10 @@ def read_rows(paths: list[Path]) -> list[dict]:
 
 
 def _dedupe_key(text: str) -> str:
-    """EXACT duplicates only (after redaction and whitespace/case/look-alike normalising).
-    Messages that differ in amount or scam domain are different evidence and are kept; the
-    first version masked numbers and links here and dropped them (review)."""
-    return " ".join(fold_homoglyphs(clean(text)).lower().split())
+    """EXACT duplicates only (after redaction, whitespace and case). Messages that differ in
+    amount, scam domain or look-alike letters are different evidence and are kept: masking
+    and homoglyph folding here dropped them (review and verification round)."""
+    return " ".join(text.casefold().split())
 
 
 def _next_id(prefix: str, existing: list[dict]) -> int:
@@ -97,6 +113,26 @@ def _check_output_path(out: Path) -> None:
     if out_r.is_relative_to(root) and not out_r.is_relative_to(allowed):
         sys.exit(f"Refusing to write unreviewed rows to {out}: inside the repository they must "
                  f"go to data/interim/ (git-ignored).")
+
+
+def _write_atomically(out: Path, rows: list[dict]) -> None:
+    """Write to a temporary file next to `out`, then replace it in one step: a failure half
+    way can no longer leave an empty file (verification round). UTF-8 with BOM, so Excel
+    shows ₹ and Hindi correctly."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".intake-", suffix=".csv", dir=out.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8-sig", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=COLUMNS)
+            w.writeheader()
+            w.writerows(rows)
+        os.replace(tmp, out)
+    except PermissionError:
+        Path(tmp).unlink(missing_ok=True)
+        raise IntakeError(f"{out.name} is open in another program (Excel?). Close it.") from None
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def cmd_add(args: argparse.Namespace) -> int:
@@ -119,7 +155,7 @@ def cmd_add(args: argparse.Namespace) -> int:
             raise IntakeError(f"{out.name} has different columns than expected; not appending. "
                               f"Use a new --out file.")
     # Every interim file counts for ids and duplicates, not only today's (review).
-    interim = sorted((root / "data" / "interim").glob("*.csv"))
+    interim = sorted((root / "data" / "interim").glob("**/*.csv"))
     already = read_rows(sorted(set(interim) | ({out} if out.exists() else set())))
 
     seen = {_dedupe_key(r.get("text", "")) for r in existing + already}
@@ -161,11 +197,7 @@ def cmd_add(args: argparse.Namespace) -> int:
     # Rewrite the whole file: appending after a last line without a newline glued the first
     # new row onto the old last row (review).
     previous = read_csv(out)[1] if out.exists() else []
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("w", encoding="utf-8", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=COLUMNS)
-        w.writeheader()
-        w.writerows(previous + rows)
+    _write_atomically(out, previous + rows)
 
     print(f"{len(messages)} message(s) read; {len(rows)} row(s) written to {out}; "
           f"{skipped} exact duplicate(s) skipped.")
@@ -179,15 +211,14 @@ def cmd_add(args: argparse.Namespace) -> int:
     return 0
 
 
-_CHECKED_COLUMNS = ("text", "url", "notes")
-
-
 def cmd_check(args: argparse.Namespace) -> int:
     # Expand wildcards ourselves: PowerShell passes "*.csv" through unexpanded, and the first
     # version then checked nothing and reported success (review).
     paths: list[Path] = []
     for arg in args.files:
-        matches = sorted(glob.glob(arg)) if glob.has_magic(arg) else [arg]
+        # A real file name containing "[" is used as is; "**" searches subfolders too.
+        matches = ([arg] if Path(arg).is_file() or not glob.has_magic(arg)
+                   else sorted(glob.glob(arg, recursive=True)))
         if not matches or not all(Path(m).is_file() for m in matches):
             print(f"No such file: {arg}", file=sys.stderr)
             return 2
@@ -202,9 +233,11 @@ def cmd_check(args: argparse.Namespace) -> int:
             return 2
         for n, row in enumerate(rows, start=2):  # line numbers as a spreadsheet shows them
             checked += 1
-            where = f"{path.name}: line {n} (id {row.get('id') or '?'})"
-            for col in _CHECKED_COLUMNS:
-                leftovers = find_pii(row.get(col, ""))
+            # The id is shown only if it looks like one: a shifted cell could hold text.
+            rid = row.get("id", "")
+            where = f"{path.name}: line {n}" + (f" (id {rid})" if _ID_SHAPE.fullmatch(rid) else "")
+            for col, value in row.items():  # every column, not only text/url/notes
+                leftovers = find_pii(value)
                 if leftovers:
                     found += 1
                     print(f"{where} may still contain in {col}: {', '.join(sorted(leftovers))}")

@@ -120,3 +120,60 @@ def test_long_dotted_text_is_fast():
     t = time.monotonic()
     redact("a." * 2000)
     assert time.monotonic() - t < 1.0
+
+
+# ---- verification round ----
+@pytest.mark.parametrize(("text", "expected"), [
+    ("OTP for order #40551 on Flipkart is 739201", "OTP for order #40551 on Flipkart is <OTP>"),
+    ("Your OTP for ITR 2025 refund is 482913", "Your OTP for ITR 2025 refund is <OTP>"),
+    ("otp:482913,amt:5000", "otp:<OTP>,amt:5000"),
+    ("OTP expires at 2359 hrs. Your OTP is 552211", "OTP expires at 2359 hrs. Your OTP is <OTP>"),
+    ("OTP 10 minute tak valid hai: 845512", "OTP 10 minute tak valid hai: <OTP>"),
+    ("Your OTP for order 4055 is 7392", "Your OTP for order 4055 is <OTP>"),
+    ("Rs 1,500 9876543210 pe bhejo", "Rs 1,500 <PHONE> pe bhejo"),
+    ("Call 98765  43210 now", "Call <PHONE> now"),
+    ("Call 98765/43210 now", "Call <PHONE> now"),
+    ("Namaste Smt. Kamla Devi ji", "Namaste Smt. <NAME> ji"),
+    ("Dear Er. Rohit Verma", "Dear Er. <NAME>"),
+    ("Dear Mr. O'Brien", "Dear Mr. <NAME>"),
+    ("Respected Sir Ramesh", "Respected Sir <NAME>"),
+    ("Dear Ravi Kumar Singh Yadav", "Dear <NAME>"),
+    ("A/c no. X1234 debited", "A/c no. <ACCOUNT> debited"),
+])
+def test_verification_misses_are_now_redacted(text, expected):
+    r = redact(text)
+    assert r.text == expected and redact(r.text).text == r.text  # and stable on a second pass
+
+
+@pytest.mark.parametrize("text", [
+    "*Work from home* Salary *50000* per month",      # WhatsApp bold is not a card mask
+    "Call *1930* if you are a victim",
+    "Offer ending 2026! Win *5000* cashback",
+    "Sale ending 1130 hrs",
+    "Do not share OTP with anyone, report to 1930",  # the helpline is not an OTP
+    "OTP mat batao kisi ko. Helpline 1930 pe call karo",
+    "Interview on 15-01-2026 11 AM",                  # date and hour
+    "Txn on 12-01-2026 10.45",
+    "Dear Mahindra Finance customer",
+    "Dear Students",
+    "Hi Mom",
+    "Bank IP link: 103.21.45.67/sbi/login update now",  # an IP link is evidence
+    "Update KYC at hdfc-reward.loan/claim?id=12345678901 now",
+])
+def test_verification_evidence_is_now_kept(text):
+    assert redact(text).text == text
+
+
+@pytest.mark.parametrize("text", ["Dear Mr. Kapoor, call DCP Sharma at 022-2345 6789",
+                                  "Dear Mrs. Anita Sharma, your KYC", "Namaste Smt. Kamla Devi ji"])
+def test_titles_stay_stable_on_a_second_pass(text):
+    once = redact(text)
+    assert redact(once.text).text == once.text and not find_pii(once.text)
+
+
+@pytest.mark.parametrize("ch", ["*", "x"])
+def test_long_star_or_x_runs_are_fast(ch):
+    import time
+    t = time.monotonic()
+    redact("Alert " + ch * 5000 + " Rs 5000 debited")
+    assert time.monotonic() - t < 0.5

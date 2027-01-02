@@ -31,7 +31,7 @@ def repo(tmp_path, monkeypatch):
 
 
 def _rows(path: Path) -> list[dict]:
-    with path.open(encoding="utf-8", newline="") as fh:
+    with path.open(encoding="utf-8-sig", newline="") as fh:  # written with a BOM for Excel
         return list(csv.DictReader(fh))
 
 
@@ -92,14 +92,14 @@ def test_check_finds_leftover_pii_and_review_notes(repo, capsys):
     with f.open("w", encoding="utf-8", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=intake.COLUMNS)
         w.writeheader()
-        w.writerow({"id": "a1", "text": "Call 98765 43210", "notes": ""})
-        w.writerow({"id": "a2", "text": "Dear <NAME>, OTP <OTP>", "notes": "REVIEW: auto"})
-        w.writerow({"id": "a3", "text": "Dear <NAME>, OTP <OTP>", "notes": ""})
+        w.writerow({"id": "t-1", "text": "Call 98765 43210", "notes": ""})
+        w.writerow({"id": "t-2", "text": "Dear <NAME>, OTP <OTP>", "notes": "REVIEW: auto"})
+        w.writerow({"id": "t-3", "text": "Dear <NAME>, OTP <OTP>", "notes": ""})
     assert intake.main(["check", str(f)]) == 1
     out = capsys.readouterr().out
-    assert "line 2 (id a1) may still contain in text: PHONE" in out
-    assert "line 3 (id a2) still has its REVIEW note" in out
-    assert "a3" not in out and "98765" not in out
+    assert "line 2 (id t-1) may still contain in text: PHONE" in out
+    assert "line 3 (id t-2) still has its REVIEW note" in out
+    assert "t-3" not in out and "98765" not in out
 
 
 def test_messages_differing_in_domain_or_amount_are_both_kept(repo):
@@ -170,11 +170,13 @@ def test_check_expands_wildcards_and_fails_on_missing_files(repo):
 
 def test_check_looks_at_url_notes_and_every_column(repo, capsys):
     core = repo / "data" / "labelled" / "core.csv"
-    _write(core, [{"id": "d1", "text": "see link", "url": "Call 9876501234"},
-                  {"id": "d2", "text": "hello", "scam_class": "REVIEW: auto-redacted"}])
+    _write(core, [{"id": "d-1", "text": "see link", "url": "Call 9876501234"},
+                  {"id": "d-2", "text": "hello", "scam_class": "REVIEW: auto-redacted"},
+                  {"id": "d-3", "text": "hi", "hard_negative": "mail amit.verma77@gmail.com"}])
     assert intake.main(["check", str(core)]) == 1
     out = capsys.readouterr().out
-    assert "in url: PHONE" in out and "id d2" in out and "9876501234" not in out
+    assert "in url: PHONE" in out and "id d-2" in out and "in hard_negative: EMAIL" in out
+    assert "9876501234" not in out
 
 
 def test_check_refuses_files_without_the_expected_columns(repo):
@@ -193,3 +195,77 @@ def test_short_rows_and_non_utf8_files_give_clean_errors(repo, capsys):
     raw.write_bytes("Call 9876501234 \u20b9".encode("cp1252", errors="replace") + b"\xff")
     assert intake.main(["add", str(raw), "--source", "news", "--language", "en"]) == 2
     assert "not UTF-8" in capsys.readouterr().err
+
+
+# ---- verification round ----
+def test_row_with_more_cells_than_the_header_is_refused(repo, capsys):
+    core = repo / "data" / "labelled" / "core.csv"
+    core.write_text(",".join(intake.COLUMNS) + "\nx-1,Your KYC is pending, urgent,,,,,,,,,,REVIEW: x\n",
+                    encoding="utf-8")
+    assert intake.main(["check", str(core)]) == 2
+    assert "more cells than the header" in capsys.readouterr().err
+
+
+def test_check_never_prints_a_non_id_cell(repo, capsys):
+    core = repo / "data" / "labelled" / "core.csv"
+    _write(core, [{"id": "Win a lottery of Rs 5 lakh reply now", "text": "x", "notes": "REVIEW: x"}])
+    intake.main(["check", str(core)])
+    assert "lottery" not in capsys.readouterr().out
+
+
+def test_look_alike_domains_are_different_messages(repo):
+    raw = repo / "data" / "raw" / "h.txt"
+    raw.write_text("Update KYC now at sbi-kyc.top/login\n---\nUpdate KYC now at sb\u0456-kyc.top/login",
+                   encoding="utf-8")
+    out = repo / "data" / "interim" / "h.csv"
+    intake.main(["add", str(raw), "--source", "news", "--language", "en", "--out", str(out)])
+    assert len(_rows(out)) == 2
+
+
+def test_failed_write_keeps_the_existing_file(repo, monkeypatch):
+    raw = repo / "data" / "raw" / "w.txt"
+    out = repo / "data" / "interim" / "w.csv"
+    raw.write_text("first message here", encoding="utf-8")
+    intake.main(["add", str(raw), "--source", "news", "--language", "en", "--out", str(out)])
+
+    def boom(self, rows):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(csv.DictWriter, "writerows", boom)
+    raw.write_text("second message here", encoding="utf-8")
+    with pytest.raises(OSError):
+        intake.main(["add", str(raw), "--source", "news", "--language", "en", "--out", str(out)])
+    monkeypatch.undo()
+    assert [r["id"] for r in _rows(out)] == ["cur-0001"]
+    assert not list(out.parent.glob(".intake-*"))  # no temporary file left behind
+
+
+def test_output_has_a_bom_for_excel(repo):
+    raw = repo / "data" / "raw" / "b.txt"
+    out = repo / "data" / "interim" / "b.csv"
+    raw.write_text("Pay \u20b9500 now", encoding="utf-8")
+    intake.main(["add", str(raw), "--source", "news", "--language", "en", "--out", str(out)])
+    assert out.read_bytes()[:3] == b"\xef\xbb\xbf"
+
+
+def test_check_handles_brackets_and_recursive_wildcards(repo):
+    top = repo / "data" / "labelled" / "core[1].csv"
+    sub = repo / "data" / "labelled" / "sub"
+    sub.mkdir()
+    _write(top, [{"id": "t-1", "text": "Call 9876501234"}])
+    _write(sub / "deep.csv", [{"id": "t-2", "text": "ok"}])
+    assert intake.main(["check", str(top)]) == 1
+    assert intake.main(["check", str(repo / "data" / "labelled" / "**" / "*.csv")]) == 1
+
+
+def test_missing_input_gives_a_one_line_error(repo, capsys):
+    assert intake.main(["add", str(repo / "data" / "raw" / "nope.txt"), "--source", "news",
+                        "--language", "en"]) == 2
+    assert "No such file" in capsys.readouterr().err
+
+
+def test_short_long_dash_separators(repo):
+    raw = repo / "data" / "raw" / "d.txt"
+    raw.write_text("One\n\u2014-\nTwo\n\u2014\u2014\nThree\n\u00a0---\u00a0\nFour", encoding="utf-8")
+    out = repo / "data" / "interim" / "d.csv"
+    intake.main(["add", str(raw), "--source", "news", "--language", "en", "--out", str(out)])
+    assert [r["text"] for r in _rows(out)] == ["One", "Two", "Three", "Four"]
